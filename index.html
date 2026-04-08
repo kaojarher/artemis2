@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Artemis II Precision Control | Phase Tracking | 精準控制與階段追蹤</title>
+<style>
+:root {
+    --nasa-blue: #0b3d91;
+    --nasa-red: #fc3d21;
+    --tech-gold: #ffcc00;
+    --bg-dark: #05070a;
+    --panel-bg: rgba(20, 25, 35, 0.95);
+}
+
+body, html { 
+    margin: 0; 
+    padding: 0; 
+    font-family: 'Segoe UI', sans-serif; 
+    background: var(--bg-dark); 
+    color: #fff; 
+    overflow-x: hidden; 
+}
+
+header {
+    background: linear-gradient(to right, var(--nasa-blue), #000);
+    padding: 15px 25px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 2px solid var(--nasa-red);
+}
+
+main { 
+    display: grid; 
+    grid-template-rows: auto auto; 
+    gap: 20px; 
+    padding: 20px; 
+    max-width: 1400px; 
+    margin: auto; 
+}
+
+/* 上半部：精確軌道圖 / Map Section */
+.map-section {
+    background: var(--panel-bg);
+    border: 1px solid #333;
+    border-radius: 12px;
+    padding: 10px;
+    position: relative;
+}
+
+.svg-map { 
+    width: 100%; 
+    height: 450px; 
+    background: radial-gradient(circle at center, #111 0%, #000 100%); 
+    border-radius: 8px; 
+}
+
+/* 階段清單顯示 / Phase List */
+.phase-monitor {
+    position: absolute;
+    top: 20px;
+    right: 20px;
+    background: rgba(0,0,0,0.85);
+    padding: 15px;
+    border: 1px solid var(--tech-gold);
+    font-size: 0.75rem;
+    max-height: 400px;
+    overflow-y: auto;
+    width: 220px;
+    scroll-behavior: smooth;
+}
+
+.phase-item { 
+    margin-bottom: 6px; 
+    color: #777; 
+    transition: 0.3s; 
+}
+.phase-item.active { 
+    color: var(--tech-gold); 
+    font-weight: bold; 
+    transform: scale(1.05); 
+}
+
+/* 下半部：功能區 / Action Section */
+.action-section { 
+    display: grid; 
+    grid-template-columns: 1.8fr 1fr; 
+    gap: 20px; 
+}
+
+.video-box { 
+    aspect-ratio: 16/9; 
+    background: #000; 
+    border-radius: 8px; 
+    overflow: hidden; 
+    border: 1px solid #444; 
+}
+
+.telemetry-panel {
+    background: var(--panel-bg);
+    padding: 20px;
+    border-radius: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+}
+
+.data-grid { 
+    display: grid; 
+    grid-template-columns: 1fr 1fr; 
+    gap: 10px; 
+    font-family: monospace; 
+}
+.data-val { 
+    color: #00ff00; 
+    font-size: 1.1rem; 
+}
+
+.btn-link {
+    text-align: center;
+    padding: 12px;
+    background: var(--nasa-blue);
+    color: white;
+    text-decoration: none;
+    border-radius: 4px;
+    font-weight: bold;
+    display: block;
+}
+
+@media (max-width: 900px) { 
+    .action-section { grid-template-columns: 1fr; } 
+    .phase-monitor { display: none; } 
+}
+</style>
+</head>
+<body>
+
+<header>
+    <div>
+        <span style="font-size: 1.4rem; font-weight: 900; letter-spacing: 2px;">
+            ARTEMIS II MISSION CONTROL / 阿耳忒彌斯 II 任務控制
+        </span>
+    </div>
+    <div id="mission-timer" style="font-family: monospace; color: var(--tech-gold);">
+        T+ 00:00:00:00
+    </div>
+</header>
+
+<main>
+    <section class="map-section">
+        <svg id="main-svg" class="svg-map" viewBox="0 0 1000 450">
+            <path id="orbit-path" 
+                  d="M 150,225 C 300,50, 500,100, 500,225 C 500,350, 750,350, 850,225 C 850,100, 750,100, 500,225 C 500,350, 300,400, 150,225"
+                  fill="none" stroke="rgba(255,255,255,0.15)" stroke-width="2" />
+
+            <!-- EARTH / 地球 -->
+            <circle cx="150" cy="225" r="35" fill="url(#earthGrad)" />
+            <defs>
+                <radialGradient id="earthGrad">
+                    <stop offset="30%" stop-color="#1a5fb4"/>
+                    <stop offset="100%" stop-color="#002244"/>
+                </radialGradient>
+            </defs>
+            <text x="130" y="275" fill="white" font-size="12">EARTH / 地球</text>
+
+            <!-- MOON / 月球 -->
+            <circle cx="780" cy="225" r="18" fill="#777" />
+            <text x="765" y="255" fill="white" font-size="12">MOON / 月球</text>
+
+            <!-- Stage markers / 階段標記 -->
+            <g id="stage-markers"></g>
+
+            <!-- ORION spacecraft / 獵戶座 -->
+            <circle id="orion-craft" r="7" fill="var(--nasa-red)" filter="drop-shadow(0 0 8px red)" />
+            <text id="orion-label" fill="var(--nasa-red)" font-size="11" font-weight="bold">ORION / 獵戶座</text>
+        </svg>
+
+        <div class="phase-monitor" id="phase-list"></div>
+    </section>
+
+    <section class="action-section">
+        <div class="video-box">
+            <iframe width="100%" height="100%" src="https://www.youtube.com/embed/6PUAd0Bj1UA?autoplay=1&mute=1" frameborder="0" allowfullscreen></iframe>
+        </div>
+
+        <div class="telemetry-panel">
+            <h4 style="margin:0; border-bottom:1px solid #444; padding-bottom:10px;">
+                REAL-TIME TELEMETRY / 實時遙測
+            </h4>
+            <div class="data-grid">
+                <div>VELOCITY / 速度:<br><span class="data-val" id="val-v">0</span> m/s</div>
+                <div>ALTITUDE / 高度:<br><span class="data-val" id="val-a">0</span> km</div>
+                <div>EARTH DIST / 地球距離:<br><span class="data-val" id="val-ed">0</span> km</div>
+                <div>MOON DIST / 月球距離:<br><span class="data-val" id="val-md">0</span> km</div>
+            </div>
+            <a href="https://www.nasa.gov/trackartemis" target="_blank" class="btn-link">
+                EXPLORE 3D TRACKING (AROW) / 探索 3D 軌跡 (AROW)
+            </a>
+            <div style="font-size: 0.8rem; color: #888;">
+                CURRENT STATUS / 當前狀態: <span style="color:var(--tech-gold)" id="status-text">N/A</span>
+            </div>
+        </div>
+    </section>
+</main>
+
+<script>
+const stages = [
+    "Launch / 發射", "Jettison LAS / 拋棄救生系統", "Core Stage Cutoff / 核心級切斷",
+    "Perigee Raise / 近地點提高", "TLI Burn / 月球轉移軌道點火", 
+    "Orion Separation / 獵戶座分離", "ICPS Disposal / ICPS 處置", 
+    "Heliocentric Orbit / 日心軌道", "Outbound Correction / 去程修正", "Outbound Transit / 去程航行", 
+    "Lunar Flyby / 月球掠過", "Return Transit / 回程航行", 
+    "Return Correction / 回程修正", "CM/SM Sep / 指令艙/服務艙分離", "Splashdown / 溺水回收"
+];
+
+const path = document.getElementById('orbit-path');
+const pathLength = path.getTotalLength();
+const markersGroup = document.getElementById('stage-markers');
+const phaseList = document.getElementById('phase-list');
+
+// 初始化階段點 / Initialize stage markers
+stages.forEach((name, i) => {
+    const percent = i / (stages.length - 1);
+    const pt = path.getPointAtLength(percent * pathLength);
+    
+    const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    circle.setAttribute("cx", pt.x);
+    circle.setAttribute("cy", pt.y);
+    circle.setAttribute("r", "3");
+    circle.setAttribute("fill", "rgba(255,204,0,0.5)");
+    markersGroup.appendChild(circle);
+
+    const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    text.setAttribute("x", pt.x + 5);
+    text.setAttribute("y", pt.y - 5);
+    text.setAttribute("fill", "#666");
+    text.setAttribute("font-size", "9");
+    text.textContent = i + 1;
+    markersGroup.appendChild(text);
+
+    const div = document.createElement("div");
+    div.className = "phase-item";
+    div.id = `phase-idx-${i}`;
+    div.innerHTML = `${i+1}. ${name}`;
+    phaseList.appendChild(div);
+});
+
+// 更新任務狀態 / Update mission status
+function updateMission() {
+    const totalDist = 384400; 
+    let earthDist = 330210; 
+    let moonDist = totalDist - earthDist;
+    
+    let progress = (earthDist / totalDist) * 0.5; 
+    
+    const currentPt = path.getPointAtLength(progress * pathLength);
+    const craft = document.getElementById('orion-craft');
+    const label = document.getElementById('orion-label');
+
+    craft.setAttribute("cx", currentPt.x);
+    craft.setAttribute("cy", currentPt.y);
+    label.setAttribute("x", currentPt.x + 10);
+    label.setAttribute("y", currentPt.y - 10);
+
+    document.getElementById('val-ed').innerText = Math.floor(earthDist).toLocaleString();
+    document.getElementById('val-md').innerText = Math.floor(moonDist).toLocaleString();
+    document.getElementById('val-v').innerText = (2400).toFixed(2);
+
+    const currentStageIdx = Math.floor(progress * stages.length);
+    document.querySelectorAll('.phase-item').forEach(el => el.classList.remove('active'));
+    const activeItem = document.getElementById(`phase-idx-${currentStageIdx}`);
+    if(activeItem) {
+        activeItem.classList.add('active');
+        activeItem.scrollIntoView({behavior: "smooth", block: "center"});
+        document.getElementById('status-text').innerText = stages[currentStageIdx].toUpperCase();
+    }
+}
+
+setInterval(updateMission, 2000);
+updateMission();
+
+// 任務計時器 / Mission timer
+function startTimer() {
+    let startTime = new Date("2026-04-01T15:00:00Z").getTime();
+    setInterval(() => {
+        let now = new Date().getTime();
+        let diff = now - startTime;
+        let days = Math.floor(diff / (1000*60*60*24));
+        let hours = Math.floor((diff % (1000*60*60*24)) / (1000*60*60));
+        let mins = Math.floor((diff % (1000*60*60)) / (1000*60));
+        let secs = Math.floor((diff % (1000*60)) / 1000);
+        document.getElementById('mission-timer').innerText = 
+            `T+ ${days.toString().padStart(2,'0')}:${hours.toString().padStart(2,'0')}:${mins.toString().padStart(2,'0')}:${secs.toString().padStart(2,'0')}`;
+    }, 1000);
+}
+startTimer();
+</script>
+
+</body>
+</html>
